@@ -1,73 +1,67 @@
 import { z } from 'zod';
-import { getProjectInfo } from '../utils/project.js';
-import { runGame, stopProcess, listRunningProcesses, getProcessOutput } from '../defold/process.js';
-import type { ProjectConfig, McpResult, RunningProcess } from '../types/index.js';
+import { bobJarPath, buildProject } from '../defold/build.js';
+import { GameProcesses, parseRuntimeOutput } from '../defold/process.js';
+import { detectDefoldEngine } from '../utils/project.js';
+import type { GameOutput, ProjectConfig, McpResult, RunningProcess } from '../types/index.js';
 import { createError, ErrorCodes, defoldNotFoundError } from '../utils/errors.js';
 
 export const RunSchema = z.object({
   configuration: z.enum(['debug', 'release']).default('debug'),
+  build: z.boolean().default(true).describe('Build for this host first. Set false to reuse build/default.'),
 });
 
-export const StopSchema = z.object({
-  processId: z.number().int(),
-});
-
+export const ProcessSchema = z.object({ processId: z.number().int().positive() });
 export const ListProcessesSchema = z.object({});
 
-export const GetProcessOutputSchema = z.object({
-  processId: z.number().int(),
-});
-
 export async function defoldRun(
+  games: GameProcesses,
   config: ProjectConfig,
   args: z.infer<typeof RunSchema>,
-): Promise<McpResult<{ processId: number; command: string; status: string }>> {
-  const info = await getProjectInfo(config.projectRoot, config.defoldPath);
-  if (!info.defold?.available || !info.defold.path) {
-    return { success: false, error: defoldNotFoundError() };
+): Promise<McpResult<GameOutput>> {
+  const engine = await detectDefoldEngine(config.defoldPath);
+  if (!engine.path) return { success: false, error: defoldNotFoundError() };
+  if (args.build) {
+    const build = await buildProject(config.projectRoot, engine, { configuration: args.configuration });
+    if (build.exitCode !== 0) {
+      return {
+        success: false,
+        error: createError(ErrorCodes.BUILD_FAILED, (build.stdout + '\n' + build.stderr).trim() || 'Bob build failed.'),
+        diagnostics: build.diagnostics,
+      };
+    }
   }
-  const result = runGame(config.projectRoot, info.defold.path, args.configuration);
-  return { success: true, data: result, summary: `Started Defold (PID ${result.processId}).` };
+  const game = await games.start(config.projectRoot, bobJarPath(engine.path), args.configuration);
+  const failed = game.status === 'exited' && game.exitCode !== 0;
+  return {
+    success: !failed,
+    data: game,
+    diagnostics: parseRuntimeOutput(game.output),
+    summary: `dmengine ${game.status} (PID ${game.processId}).`,
+    error: failed ? createError('RUNTIME_FAILED', 'dmengine exited during startup. See data.output.') : undefined,
+  };
 }
 
-export function defoldStop(
-  _config: ProjectConfig,
-  args: z.infer<typeof StopSchema>,
-): McpResult<{ stopped: boolean; processId: number }> {
-  const result = stopProcess(args.processId);
-  if (!result.stopped) {
-    return {
-      success: false,
-      error: createError(
-        ErrorCodes.PROCESS_NOT_FOUND,
-        `Process ${args.processId} was not started by this MCP.`,
-        'Only processes launched via defold_run can be stopped.',
-      ),
-    };
-  }
-  return { success: true, data: result, summary: `Stopped process ${args.processId}.` };
+function notFound(processId: number): McpResult<never> {
+  return {
+    success: false,
+    error: createError(ErrorCodes.PROCESS_NOT_FOUND, `No matching game for PID ${processId} in this session.`),
+  };
+}
+
+export function defoldStop(games: GameProcesses, { processId }: z.infer<typeof ProcessSchema>): McpResult {
+  if (!games.stop(processId)) return notFound(processId);
+  return { success: true, data: { processId, stopped: true }, summary: `Stopping game ${processId}.` };
 }
 
 export function defoldGetProcessOutput(
-  _config: ProjectConfig,
-  args: z.infer<typeof GetProcessOutputSchema>,
-): McpResult<{ processId: number; output: string }> {
-  const result = getProcessOutput(args.processId);
-  if (!result) {
-    return {
-      success: false,
-      error: createError(
-        ErrorCodes.PROCESS_NOT_FOUND,
-        `Process ${args.processId} was not started by this MCP.`,
-        'Only processes launched via defold_run can be inspected.',
-      ),
-    };
-  }
-  return { success: true, data: result, summary: `Retrieved output for process ${args.processId}.` };
+  games: GameProcesses,
+  { processId }: z.infer<typeof ProcessSchema>,
+): McpResult<GameOutput> {
+  const game = games.get(processId);
+  if (!game) return notFound(processId);
+  return { success: true, data: game, diagnostics: parseRuntimeOutput(game.output) };
 }
 
-export function defoldListProcesses(
-  _config: ProjectConfig,
-): McpResult<{ processes: RunningProcess[] }> {
-  return { success: true, data: { processes: listRunningProcesses() } };
+export function defoldListProcesses(games: GameProcesses): McpResult<{ processes: RunningProcess[] }> {
+  return { success: true, data: { processes: games.list() } };
 }

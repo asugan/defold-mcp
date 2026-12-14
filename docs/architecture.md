@@ -18,7 +18,8 @@ src/
     parser.ts       # Lightweight Defold text-format parser
     lua.ts          # Lightweight Lua script analyzer
     build.ts         # Defold build invocation and output parsing
-    process.ts       # Game process launch/stop registry
+    process.ts       # Session-scoped dmengine lifecycle, logs and diagnostics
+    screenshot.ts    # Linux game-window capture
     dependencies.ts  # Resource dependency graph
     input.ts         # Input binding parsing and editing
   tools/

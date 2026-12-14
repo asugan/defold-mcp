@@ -126,6 +126,13 @@ export interface BuildResult {
 export interface RunningProcess {
   processId: number;
   command: string;
+  projectRoot: string;
   startTime: Date;
-  output?: string;
+  status: 'running' | 'stopping' | 'exited';
+  exitCode?: number | null;
+  signal?: NodeJS.Signals | null;
+}
+
+export interface GameOutput extends RunningProcess {
+  output: string;
 }

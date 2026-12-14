@@ -8,7 +8,8 @@ import {
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { ServerConfig } from './types/index.js';
+import type { McpResult, ServerConfig } from './types/index.js';
+import { GameProcesses } from './defold/process.js';
 import { ProjectSession } from './project-session.js';
 import { logger } from './utils/logger.js';
 import { configureLogger } from './utils/logger.js';
@@ -54,15 +55,18 @@ import { CreateGuiSchema, CreateGuiNodeSchema, defoldCreateGui, defoldCreateGuiN
 import { GetInputBindingsSchema, AddInputBindingSchema, defoldGetInputBindings, defoldAddInputBinding } from './tools/input.js';
 import {
   RunSchema,
-  StopSchema,
+  ProcessSchema,
   ListProcessesSchema,
-  GetProcessOutputSchema,
   defoldRun,
   defoldStop,
   defoldGetProcessOutput,
   defoldListProcesses,
 } from './tools/run.js';
 import { GitStatusSchema, defoldGitStatus } from './tools/git.js';
+
+function textResult(result: McpResult) {
+  return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], isError: !result.success };
+}
 
 export function createServer(settings: ServerConfig): Server {
   configureLogger(settings.logLevel);
@@ -71,6 +75,9 @@ export function createServer(settings: ServerConfig): Server {
     { name: 'defold-mcp', version: '0.1.0' },
     { capabilities: { tools: {}, resources: {}, prompts: {} } },
   );
+
+  const games = new GameProcesses();
+  server.onclose = () => games.close();
 
   // Request roots only after initialization and only when using auto-discovery.
   const session = new ProjectSession(settings, async () => {
@@ -205,13 +212,18 @@ export function createServer(settings: ServerConfig): Server {
         },
         {
           name: 'defold_run',
-          description: 'Open the project in the Defold editor. Does not launch the game directly.',
+          description: 'Build and start the game directly with dmengine. Returns processId, startup logs and diagnostics.',
           inputSchema: zodToJsonSchema(RunSchema),
+        },
+        {
+          name: 'defold_screenshot',
+          description: 'Capture the game window as a PNG image by defold_run processId (Linux X11/XWayland).',
+          inputSchema: zodToJsonSchema(ProcessSchema),
         },
         {
           name: 'defold_stop',
           description: 'Stop a process started by defold_run.',
-          inputSchema: zodToJsonSchema(StopSchema),
+          inputSchema: zodToJsonSchema(ProcessSchema),
         },
         {
           name: 'defold_list_processes',
@@ -220,8 +232,8 @@ export function createServer(settings: ServerConfig): Server {
         },
         {
           name: 'defold_get_process_output',
-          description: 'Get captured stdout/stderr of a running or recently finished process started by defold_run.',
-          inputSchema: zodToJsonSchema(GetProcessOutputSchema),
+          description: 'Get live or recent game logs, exit status, and Lua/engine diagnostics by processId.',
+          inputSchema: zodToJsonSchema(ProcessSchema),
         },
         {
           name: 'defold_git_status',
@@ -236,12 +248,24 @@ export function createServer(settings: ServerConfig): Server {
     const { name, arguments: args } = request.params;
     logger.info('Tool call', { name, args });
 
-    let result: unknown;
+    let result: McpResult;
     try {
-      if (name === 'defold_set_project') {
-        const { path } = SetProjectSchema.parse(args);
-        const result = { success: true, data: { path: await session.select(path) } };
-        return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      // Session processes remain manageable after a project switch or project removal.
+      switch (name) {
+        case 'defold_set_project': {
+          const { path } = SetProjectSchema.parse(args);
+          return textResult({ success: true, data: { path: await session.select(path) } });
+        }
+        case 'defold_stop':
+          return textResult(defoldStop(games, ProcessSchema.parse(args)));
+        case 'defold_list_processes':
+          return textResult(defoldListProcesses(games));
+        case 'defold_get_process_output':
+          return textResult(defoldGetProcessOutput(games, ProcessSchema.parse(args)));
+        case 'defold_screenshot': {
+          const png = await games.screenshot(ProcessSchema.parse(args).processId);
+          return { content: [{ type: 'image', mimeType: 'image/png', data: png.toString('base64') }] };
+        }
       }
       const config = await session.current();
       switch (name) {
@@ -315,16 +339,7 @@ export function createServer(settings: ServerConfig): Server {
           result = await defoldAddInputBinding(config, AddInputBindingSchema.parse(args));
           break;
         case 'defold_run':
-          result = await defoldRun(config, RunSchema.parse(args));
-          break;
-        case 'defold_stop':
-          result = defoldStop(config, StopSchema.parse(args));
-          break;
-        case 'defold_list_processes':
-          result = defoldListProcesses(config);
-          break;
-        case 'defold_get_process_output':
-          result = defoldGetProcessOutput(config, GetProcessOutputSchema.parse(args));
+          result = await defoldRun(games, config, RunSchema.parse(args ?? {}));
           break;
         case 'defold_git_status':
           result = await defoldGitStatus(config);
@@ -360,10 +375,7 @@ export function createServer(settings: ServerConfig): Server {
       };
     }
 
-    return {
-      content: [{ type: 'text', text: JSON.stringify(result) }],
-      isError: !(result as { success: boolean }).success,
-    };
+    return textResult(result);
   });
 
   server.setRequestHandler(ListResourcesRequestSchema, () => {
@@ -416,6 +428,10 @@ export async function startServer(config: ServerConfig): Promise<void> {
   const server = createServer(config);
   const transport = new StdioServerTransport();
   await server.connect(transport);
+  const shutdown = () => { void server.close(); };
+  process.stdin.once('end', shutdown);
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
   logger.info('Defold MCP server started', { projectRoot: config.projectRoot });
 }
 
@@ -425,7 +441,10 @@ function zodToJsonSchema(schema: { _def?: { shape?: () => Record<string, unknown
   const properties: Record<string, unknown> = {};
   const required: string[] = [];
   for (const [key, value] of Object.entries(shape)) {
-    const zodType = (value as { _def?: { typeName?: string }; description?: string })._def?.typeName;
+    type FieldDef = { typeName?: string; values?: string[]; innerType?: { _def: FieldDef } };
+    const def = (value as { _def?: FieldDef })._def;
+    const inner = def?.innerType?._def ?? def;
+    const zodType = inner?.typeName;
     const description = (value as { description?: string }).description;
     if (zodType === 'ZodString') {
       properties[key] = { type: 'string', description };
@@ -436,7 +455,7 @@ function zodToJsonSchema(schema: { _def?: { shape?: () => Record<string, unknown
     } else if (zodType === 'ZodArray') {
       properties[key] = { type: 'array', description };
     } else if (zodType === 'ZodEnum') {
-      const values = (value as { _def?: { values?: string[] } })._def?.values ?? [];
+      const values = inner?.values ?? [];
       properties[key] = { type: 'string', enum: values, description };
     } else {
       properties[key] = { description };
@@ -457,9 +476,9 @@ function getPromptText(name: string): string {
 4. defold_read_file — read the offending files.
 5. defold_apply_patch — fix the issue with a small, focused change.
 6. defold_validate — validate Lua syntax and resource references.
-7. defold_run — open the editor; start the game from there.
-8. defold_get_process_output — inspect the editor process output.
-9. Repeat from step 2 until the build succeeds and the game runs cleanly.`;
+7. defold_run with build: false — start the successful host build and keep the processId.
+8. defold_get_process_output — check Lua errors and stack traces. Inspect defold_screenshot if supported.
+9. defold_stop — stop the game before rebuilding. Repeat from step 2 until it runs cleanly.`;
     case 'defold_create_feature':
       return 'Start with defold_project_context. Identify the relevant scripts, collections, and input bindings. Use defold_apply_patch for small Lua changes and defold_validate after edits.';
     case 'defold_review_project':

@@ -33,8 +33,9 @@ Tools that delete or remove data require `confirm: true`:
 There is no generic `run_command` tool. Process execution is limited to:
 
 - `defold_build` — constructs a Defold bob.jar command internally
-- `defold_run` — launches the configured Defold editor with the project
-- `defold_stop` — only kills processes started by `defold_run`
+- `defold_run` — extracts a fixed desktop engine entry from the configured `bob.jar` into a private temporary directory and runs the compiled project. This executes game code with local user privileges, not in a sandbox. Only run trusted projects and use a trusted JDK and Bob installation.
+- `defold_screenshot` — uses `xprop` and ImageMagick `import` for the X11 window reporting the PID of a live game from this session. No arbitrary window ID or full-screen fallback.
+- `defold_stop` — signals only a live child handle registered by this session. The process registry remains available across project switches.
 
 ## Git
 

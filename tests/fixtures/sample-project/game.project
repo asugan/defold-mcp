@@ -9,12 +9,12 @@ dependencies1 =
 [display]
 width = 1280
 height = 720
-high_dpi = True
+high_dpi = 1
 samples = 4
-fullscreen = False
+fullscreen = 0
 update_frequency = 60
-vsync = True
-dynamic_orientation = False
+vsync = 1
+dynamic_orientation = 0
 
 [bootstrap]
 main_collection = /main/main.collectionc
@@ -27,15 +27,12 @@ repeat_delay = 0.5
 
 [physics]
 type = 2D
-debug = False
+debug = 0
 gravity_y = -10.0
 scale = 1.0
 
 [script]
-shared_state = True
-
-[resource]
-uri = 
+shared_state = 1
 
 [ios]
 app_icon_120x120 = 

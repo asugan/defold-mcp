@@ -1,8 +1,12 @@
 import { spawn } from 'node:child_process';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathExists } from '../security/paths.js';
 import type { BuildResult, Diagnostic, DefoldEngineInfo } from '../types/index.js';
 import { defoldNotFoundError } from '../utils/errors.js';
+
+export function bobJarPath(editor: string): string {
+  return resolve(editor, '..', 'packages', 'bob.jar');
+}
 
 export async function buildProject(
   projectRoot: string,
@@ -29,7 +33,7 @@ export async function buildProject(
   const configuration = options.configuration ?? 'debug';
 
   // Defold command-line build can be invoked via bob.jar if available, otherwise we report.
-  const bobJar = join(defold.path, '..', 'packages', 'bob.jar');
+  const bobJar = bobJarPath(defold.path);
   const hasBob = await pathExists(bobJar);
 
   const start = Date.now();
@@ -54,7 +58,7 @@ export async function buildProject(
     stderr = result.stderr;
   } else {
     stdout = 'Defold editor executable found, but bob.jar not detected. Build via editor CLI is limited.';
-    stderr = 'Set DEFOLD_PATH to a directory containing bob.jar for headless builds.';
+    stderr = `Missing ${bobJar}. Set DEFOLD_PATH to the editor executable.`;
     exitCode = 1;
   }
 
@@ -87,7 +91,7 @@ function runCommand(
       stderr += data.toString('utf-8');
     });
     child.on('close', (code) => {
-      resolve({ exitCode: code ?? 0, stdout, stderr });
+      resolve({ exitCode: code ?? 1, stdout, stderr });
     });
     child.on('error', (err) => {
       stderr += String(err);

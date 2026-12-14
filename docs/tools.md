@@ -207,11 +207,29 @@ Omit `platform` to let Bob select the host platform. `desktop` is not a Bob targ
 
 ### `defold_run`
 
-Opens the project in the Defold editor. Start the game from the editor.
+Builds for the current host and runs `build/default/game.projectc` directly in the matching `dmengine` from Bob. Requires `java`, `jar`, and a graphical session. Defaults are shown below. Set `build` to `false` to reuse a current host build. `configuration` selects `debug` or `release`; use debug for Lua logs. A failed build never starts a previous build.
 
 ```json
-{ "configuration": "debug" }
+{ "configuration": "debug", "build": true }
 ```
+
+Returns `data.processId`, initial output, status and diagnostics. Launch success does not imply the scripts are error-free.
+
+### `defold_get_process_output`
+
+```json
+{ "processId": 12345 }
+```
+
+Returns live stdout/stderr in `data.output`, including Lua stack traces, plus structured `diagnostics` with severity, message and source locations when available. Check `data.status`, `data.exitCode` and `data.signal` for shutdown. Retains the last 262144 characters per game for up to ten finished games.
+
+### `defold_screenshot`
+
+```json
+{ "processId": 12345 }
+```
+
+Returns a PNG as MCP image content, not a file path. Requires a visible X11/XWayland game window on Linux, an EWMH window manager, `xprop` and ImageMagick `import`. No desktop capture fallback.
 
 ### `defold_stop`
 
@@ -221,7 +239,7 @@ Opens the project in the Defold editor. Start the game from the editor.
 
 ### `defold_list_processes`
 
-Lists processes started by `defold_run`.
+Lists active games started by this MCP session with their project paths. Switching projects does not stop them. Closing the session stops them.
 
 ### `defold_get_build_errors`
 

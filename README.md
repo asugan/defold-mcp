@@ -12,14 +12,15 @@ Defold MCP exposes Defold projects through structured MCP tools so an AI agent c
 - Analyze Lua scripts and resource dependencies
 - Modify collections, game objects, GUI files, and input bindings
 - Validate Lua syntax and resource references
-- Build the project with Bob and open it in the Defold editor
+- Build with Bob, run the game directly in dmengine, inspect Lua errors and capture the game window
 - Parse build errors and diagnostics
 
 ## Requirements
 
 - Node.js 20+
 - A Defold project with a `game.project` file
-- (Optional) Defold editor/CLI for build/run integration
+- (Optional) Defold with matching `packages/bob.jar`, plus `java` and `jar` on `PATH` for build/run
+- (Optional) Linux X11/XWayland, `xprop` and ImageMagick `import` for screenshots
 
 ## Installation
 
@@ -136,10 +137,11 @@ Use an MCP extension and configure a stdio server with the command above.
 ### Build / run
 
 - `defold_build` — defaults to Bob's host platform; pass a target such as `x86_64-linux` or `js-web` for cross-builds
-- `defold_run` — open the project in the editor, not a standalone game
+- `defold_run` — build for the host and launch dmengine directly; `build: false` reuses an existing host build
+- `defold_screenshot` — return the game's X11 window as an MCP PNG image
 - `defold_stop`
 - `defold_list_processes`
-- `defold_get_process_output` — read captured stdout/stderr from a running/finished process
+- `defold_get_process_output` — inspect stdout/stderr, Lua diagnostics and exit status, even after stopping
 
 ## Development
 
@@ -171,7 +173,7 @@ The test suite includes:
 
 ## Known limitations
 
-- Defold build integration relies on `bob.jar` being available. If only the editor executable is present, headless builds are limited.
+- Running uses the stock desktop engine in `bob.jar`, not a custom engine with native extensions. It requires a desktop display. Only launch trusted projects; game scripts execute locally.
 - Lua analysis is lightweight regex-based; it is not a full AST parser.
 - Some advanced Defold features (e.g., complex component properties) may require manual editing.
 
@@ -184,12 +186,16 @@ To know whether a change actually works, the AI should follow this loop instead 
 3. `defold_read_file` — inspect the offending files.
 4. `defold_apply_patch` — make a focused fix.
 5. `defold_validate` — validate Lua syntax and resource references.
-6. `defold_run` — open the editor. Start the game from inside the editor.
-7. `defold_get_process_output` — inspect the launched editor process. Check the editor console for game runtime errors.
+6. `defold_run` — build and start the game. Pass `{"build":false}` only when reusing a current host build. Note `data.processId`.
+7. `defold_get_process_output` — use that `processId` to check diagnostics and stack traces. A running engine can still have Lua errors.
+8. `defold_screenshot` — pass the same `processId` to inspect the rendered game on Linux.
+9. `defold_stop` — stop that process before rebuilding.
 
 ## Final acceptance test
 
 `npm test` exercises discovery and switching via an in-memory MCP client. To include a real build, set `DEFOLD_PATH` to the editor executable, install `bob.jar` in the adjacent `packages/` directory and put a compatible Java runtime on `PATH` (e.g. Defold's bundled JDK 25 for 1.14.2). The integration test builds a temporary copy of `tests/fixtures/sample-project` and checks `build/default/game.projectc`.
+
+On a Linux desktop with the screenshot dependencies, `DEFOLD_RUNTIME_TEST=1 npm test` also opens a real game window, verifies a delayed Lua error, captures a PNG, and checks process shutdown and retained output.
 
 ## Recommended next features
 
