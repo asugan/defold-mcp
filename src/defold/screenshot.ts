@@ -4,12 +4,13 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 
-async function findWindow(pid: number): Promise<string | undefined> {
-  const { stdout } = await exec('xprop', ['-root', '_NET_CLIENT_LIST_STACKING'], { timeout: 2000 });
+export async function findWindow(pid: number, signal?: AbortSignal): Promise<string | undefined> {
+  const { stdout } = await exec('xprop', ['-root', '_NET_CLIENT_LIST_STACKING'], { timeout: 2000, signal });
   const ids = stdout.match(/0x[0-9a-f]+/gi) ?? [];
   for (const id of ids.reverse()) {
     // A window may disappear between enumeration and lookup.
-    const props = await exec('xprop', ['-id', id, '_NET_WM_PID'], { timeout: 1000 }).catch(() => null);
+    signal?.throwIfAborted();
+    const props = await exec('xprop', ['-id', id, '_NET_WM_PID'], { timeout: 1000, signal }).catch(() => null);
     if (props?.stdout.trim() === `_NET_WM_PID(CARDINAL) = ${pid}`) return id;
   }
   return undefined;

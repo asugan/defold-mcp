@@ -63,6 +63,7 @@ import {
   defoldListProcesses,
 } from './tools/run.js';
 import { GitStatusSchema, defoldGitStatus } from './tools/git.js';
+import { defoldPlay, playTools } from './tools/play.js';
 
 function textResult(result: McpResult) {
   return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], isError: !result.success };
@@ -220,6 +221,7 @@ export function createServer(settings: ServerConfig): Server {
           description: 'Capture the game window as a PNG image by defold_run processId (Linux X11/XWayland).',
           inputSchema: zodToJsonSchema(ProcessSchema),
         },
+        ...playTools,
         {
           name: 'defold_stop',
           description: 'Stop a process started by defold_run.',
@@ -244,7 +246,7 @@ export function createServer(settings: ServerConfig): Server {
     };
   });
 
-  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+  server.setRequestHandler(CallToolRequestSchema, async (request, { signal }) => {
     const { name, arguments: args } = request.params;
     logger.info('Tool call', { name, args });
 
@@ -256,6 +258,11 @@ export function createServer(settings: ServerConfig): Server {
           const { path } = SetProjectSchema.parse(args);
           return textResult({ success: true, data: { path: await session.select(path) } });
         }
+        case 'defold_click':
+        case 'defold_key':
+        case 'defold_drag':
+        case 'defold_play_sequence':
+          return textResult(await defoldPlay(games, name, args, signal));
         case 'defold_stop':
           return textResult(defoldStop(games, ProcessSchema.parse(args)));
         case 'defold_list_processes':
@@ -478,7 +485,8 @@ function getPromptText(name: string): string {
 6. defold_validate — validate Lua syntax and resource references.
 7. defold_run with build: false — start the successful host build and keep the processId.
 8. defold_get_process_output — check Lua errors and stack traces. Inspect defold_screenshot if supported.
-9. defold_stop — stop the game before rebuilding. Repeat from step 2 until it runs cleanly.`;
+9. If testing interaction, use defold_play_sequence on the focused game, then compare screenshots and logs.
+10. defold_stop — stop the game before rebuilding. Repeat from step 2 until it runs cleanly.`;
     case 'defold_create_feature':
       return 'Start with defold_project_context. Identify the relevant scripts, collections, and input bindings. Use defold_apply_patch for small Lua changes and defold_validate after edits.';
     case 'defold_review_project':

@@ -9,6 +9,7 @@ import type { Diagnostic, GameOutput, RunningProcess } from '../types/index.js';
 import { createPathResolver } from '../security/paths.js';
 import { logger } from '../utils/logger.js';
 import { captureWindow } from './screenshot.js';
+import { GameInput } from './play.js';
 
 const exec = promisify(execFile);
 const MAX_OUTPUT = 256 * 1024;
@@ -44,7 +45,7 @@ function engineEntry(configuration: 'debug' | 'release'): string {
 
 // One registry per MCP connection. Only a live ChildProcess handle can be signalled.
 export class GameProcesses {
-  private readonly active = new Map<number, { child: ChildProcess; game: GameOutput }>();
+  private readonly active = new Map<number, { child: ChildProcess; game: GameOutput; input: GameInput }>();
   private readonly finished = new Map<number, GameOutput>();
   private closed = false;
 
@@ -72,7 +73,9 @@ export class GameProcesses {
         processId, command, projectRoot, startTime: new Date(), status: 'running', output: '',
       };
       this.finished.delete(processId);
-      this.active.set(processId, { child, game });
+      const input = new GameInput(processId);
+      this.active.set(processId, { child, game, input });
+      child.once('exit', () => input.close());
       const append = (text: string) => { game.output = (game.output + text).slice(-MAX_OUTPUT); };
       child.stdout.setEncoding('utf8').on('data', append);
       child.stderr.setEncoding('utf8').on('data', append);
@@ -111,10 +114,19 @@ export class GameProcesses {
     const proc = this.active.get(processId);
     if (!proc || proc.game.status !== 'running' || !proc.child.kill()) return false;
     proc.game.status = 'stopping';
+    proc.input.close();
     setTimeout(() => {
       if (this.active.get(processId) === proc) proc.child.kill('SIGKILL');
     }, 2000).unref();
     return true;
+  }
+
+  input(processId: number): GameInput | undefined {
+    const proc = this.active.get(processId);
+    if (this.closed || !proc || proc.game.status !== 'running' || proc.child.exitCode !== null || proc.child.signalCode) {
+      return undefined;
+    }
+    return proc.input;
   }
 
   async screenshot(processId: number): Promise<Buffer> {

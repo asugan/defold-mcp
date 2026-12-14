@@ -13,6 +13,7 @@ Defold MCP exposes Defold projects through structured MCP tools so an AI agent c
 - Modify collections, game objects, GUI files, and input bindings
 - Validate Lua syntax and resource references
 - Build with Bob, run the game directly in dmengine, inspect Lua errors and capture the game window
+- Click, press keys, drag and replay short scenarios in a focused Linux game window
 - Parse build errors and diagnostics
 
 ## Requirements
@@ -21,6 +22,7 @@ Defold MCP exposes Defold projects through structured MCP tools so an AI agent c
 - A Defold project with a `game.project` file
 - (Optional) Defold with matching `packages/bob.jar`, plus `java` and `jar` on `PATH` for build/run
 - (Optional) Linux X11/XWayland, `xprop` and ImageMagick `import` for screenshots
+- (Optional) For game input: Node 20.3+, local X11/XWayland with X-Resource 1.2, `xprop`, and `python3` with `python-xlib` (Debian/Ubuntu: `python3-xlib`). Keep `scripts/x11_play.py` alongside the `dist/` directory in the installation.
 
 ## Installation
 
@@ -143,6 +145,19 @@ Use an MCP extension and configure a stdio server with the command above.
 - `defold_list_processes`
 - `defold_get_process_output` — inspect stdout/stderr, Lua diagnostics and exit status, even after stopping
 
+### Automated playtesting
+
+Use the `processId` from `defold_run` in this session. Wait for the window to finish opening and check `defold_screenshot` first. Coordinates are integer pixels in the game content, `(0, 0)` at the top left, not Lua world coordinates. Recheck after resizing.
+
+- `defold_click` — left-click at `x`, `y`.
+- `defold_key` — tap `key` (60 ms by default) or hold for `durationMs`. Names: `A`–`Z`, `0`–`9`, `F1`–`F12`, `LEFT`, `RIGHT`, `UP`, `DOWN`, `SPACE`, `ENTER`, `ESCAPE`, `TAB`, `BACKSPACE`, `DELETE`, `HOME`, `END`, `PAGE_UP`, `PAGE_DOWN`.
+- `defold_drag` — hold the left button from `from: {x, y}` to `to: {x, y}` over `durationMs`.
+- `defold_play_sequence` — run 1–64 `click`, `key`, `drag` or `wait` steps in order. [Example request](ROADMAP.md#milestone-2--replay-a-scenario).
+
+Durations are 1–10,000 ms, at most 30,000 ms total requested input (clicks count as 60 ms). Allow extra time for window lookup and a short gap after releases. Very short presses may fall between frames. The request timeout is 40 seconds including queue time. Results include `completedSteps` and `elapsedMs`; interrupted sequences also report `failedStepIndex` (zero-based) and `reason`. The server checks the entire sequence before starting and serializes requests per game.
+
+**Mouse actions move the real pointer.** Keep the game focused, fully on-screen and unobstructed. The helper checks the X server's owner PID, focus and current geometry, moves the pointer relative to the game only, and sends key/button events directly to its window. It never activates a window or falls back to global key/button input. Focus loss, cancellation, game exit or timeout stops playback. XWayland compositors can disallow pointer movement or PID verification; input fails closed in that case.
+
 ## Development
 
 ```bash
@@ -196,6 +211,8 @@ To know whether a change actually works, the AI should follow this loop instead 
 `npm test` exercises discovery and switching via an in-memory MCP client. To include a real build, set `DEFOLD_PATH` to the editor executable, install `bob.jar` in the adjacent `packages/` directory and put a compatible Java runtime on `PATH` (e.g. Defold's bundled JDK 25 for 1.14.2). The integration test builds a temporary copy of `tests/fixtures/sample-project` and checks `build/default/game.projectc`.
 
 On a Linux desktop with the screenshot dependencies, `DEFOLD_RUNTIME_TEST=1 npm test` also opens a real game window, verifies a delayed Lua error, captures a PNG, and checks process shutdown and retained output.
+
+For the [playtest scene](tests/fixtures/play-project), also install ImageMagick `convert` and run `DEFOLD_PLAY_TEST=1 npm test -- tests/integration/play.test.ts` with the same Defold setup. This **moves the pointer and changes focus**. Leave the desktop idle. To run both window tests together use `DEFOLD_RUNTIME_TEST=1 DEFOLD_PLAY_TEST=1 npm test -- --no-file-parallelism` so the games do not compete for focus.
 
 ## Recommended next features
 

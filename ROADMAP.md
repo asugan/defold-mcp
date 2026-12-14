@@ -1,23 +1,23 @@
 # Roadmap: automated playtesting
 
-**Status: planned.** Defold MCP can already build and run a game, capture its window, and report Lua errors. The next step is to let an agent play a short, repeatable scenario and check what changed.
+**Status: implemented and tested on Linux X11.** Both milestones use the same session-scoped input queue and window checks. XWayland requires a compositor that permits game-relative pointer motion and exposes local X-Resource client PIDs. See [README.md](README.md#automated-playtesting) for dependencies and limits.
 
 ## Milestone 1 — Control the game window
 
-Start with Linux X11/XWayland, using the same game-window lookup as `defold_screenshot`. Every tool requires the `processId` returned by `defold_run`.
+On Linux X11/XWayland, use the same game-window lookup as `defold_screenshot`. Every tool requires the `processId` returned by `defold_run`.
 
-- [ ] `defold_click` — click a point in the game window. Start with the left mouse button.
-- [ ] `defold_key` — tap a named key or hold it for `durationMs`, then release it.
-- [ ] `defold_drag` — press at the start point, move to the end point over `durationMs`, then release.
+- [x] `defold_click` — click a point in the game window. Start with the left mouse button.
+- [x] `defold_key` — tap a named key or hold it for `durationMs`, then release it.
+- [x] `defold_drag` — press at the start point, move to the end point over `durationMs`, then release.
 
 Use pixel coordinates relative to the game content, with `(0, 0)` at the top left of the screenshot. Reject out-of-bounds points. If the window moves or resizes, resolve its current geometry before sending input.
 
 ## Milestone 2 — Replay a scenario
 
-- [ ] `defold_play_sequence` — execute an ordered list of `click`, `key`, `drag`, and `wait` steps against one game. Reuse the individual tools' validation and input handling.
-- [ ] Validate the full sequence before starting. Limit step count and total duration. Report completed steps, elapsed time, and the failed step index and reason if interrupted.
+- [x] `defold_play_sequence` — execute an ordered list of `click`, `key`, `drag`, and `wait` steps against one game. Reuse the individual tools' validation and input handling.
+- [x] Validate the full sequence before starting. Limit step count and total duration. Report completed steps, elapsed time, and the failed step index and reason if interrupted.
 
-Example proposed request for an 800 × 600 game window:
+Example `defold_play_sequence` request for an 800 × 600 game window:
 
 ```json
 {
@@ -39,6 +39,6 @@ Example proposed request for an 800 × 600 game window:
 
 ## Acceptance test
 
-Use a small test scene with a Start button, a movable character, and a draggable object. Launch it with `defold_run`, capture the initial frame, replay the scenario, and capture the result. Check the final positions against the scene's Lua logs using `defold_get_process_output`, then stop the game. Repeat from a fresh launch and verify the same outcome.
+`DEFOLD_PLAY_TEST=1 npm test -- tests/integration/play.test.ts` launches `tests/fixtures/play-project` twice through `defold_run`. The test scales the scenario above to the actual screenshot dimensions, checks initial and final pixels against the Lua log (`player=240 block=320,200` in scene units), then stops the game. Lua uses bottom-left coordinates, so `y=200` corresponds to screenshot `y=400` at 800 × 600.
 
-Also verify that an unknown PID, a closed game, and a mid-drag focus change cannot send input to another application or leave a button held down.
+The tests cover unknown and closed PIDs, invalid later steps, concurrent requests, cancellation during a key hold, and focus loss during a drag. A second X11 client checks that it receives no button or key events and no physical button remains down.
