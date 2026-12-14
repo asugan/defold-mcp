@@ -4,7 +4,7 @@ import { getProjectInfo } from '../utils/project.js';
 import type { ProjectConfig, McpResult, BuildResult, Diagnostic } from '../types/index.js';
 
 export const BuildSchema = z.object({
-  platform: z.string().default('desktop'),
+  platform: z.string().trim().min(1).optional().describe('Bob target (default: host platform).'),
   configuration: z.enum(['debug', 'release', 'headless']).default('debug'),
 });
 
@@ -16,9 +16,8 @@ export async function defoldBuild(
   config: ProjectConfig,
   args: z.infer<typeof BuildSchema>,
 ): Promise<McpResult<BuildResult>> {
-  const _unused = config;
-  const info = await getProjectInfo(_unused.projectRoot, _unused.defoldPath);
-  const result = await buildProject(_unused.projectRoot, info.defold, {
+  const info = await getProjectInfo(config.projectRoot, config.defoldPath);
+  const result = await buildProject(config.projectRoot, info.defold, {
     platform: args.platform,
     configuration: args.configuration,
   });

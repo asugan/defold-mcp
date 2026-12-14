@@ -67,10 +67,6 @@ export function parseDefoldText(contents: string): DefoldNode[] {
   return nodes;
 }
 
-function findChildren(node: DefoldNode, type: string): DefoldNode[] {
-  return node.children.filter((c) => c.type === type);
-}
-
 function getVec3(props: Record<string, unknown>, prefix: string): { x: number; y: number; z: number } | undefined {
   const xKey = prefix ? `${prefix}.x` : 'x';
   const yKey = prefix ? `${prefix}.y` : 'y';
@@ -100,12 +96,10 @@ export function parseCollection(contents: string): CollectionInfo {
   const root = nodes.find((n) => n.type === 'collection');
   const gameObjects: GameObjectInfo[] = [];
 
-  if (!root) return { path: '', gameObjects: [] };
-
-  const goNodes = [
-    ...findChildren(root, 'game_objects'),
-    ...findChildren(root, 'embedded_instances'),
-  ];
+  // Defold stores instances at the top level. Also support older wrapped collections.
+  const goNodes = (root?.children ?? nodes).filter((node) =>
+    ['instances', 'embedded_instances', 'game_objects'].includes(node.type),
+  );
 
   for (const goNode of goNodes) {
     const id = String(goNode.properties.id ?? '');

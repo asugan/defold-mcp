@@ -1,4 +1,4 @@
-import { resolve, isAbsolute, normalize, sep } from 'node:path';
+import { resolve, isAbsolute, normalize, sep, win32 } from 'node:path';
 import { stat, realpath } from 'node:fs/promises';
 import type { McpResult } from '../types/index.js';
 import { createError, ErrorCodes, pathTraversalError } from '../utils/errors.js';
@@ -25,12 +25,9 @@ export function createPathResolver(projectRoot: string): PathResolver {
       };
     }
 
-    // Reject obvious traversal attempts in the input string.
-    const segments = relativePath.split(/[\\/]/);
-    for (const segment of segments) {
-      if (segment === '..' || segment === '.') {
-        // We'll still resolve and verify, but keep this defensive check.
-      }
+    // Do not reinterpret Windows absolute paths as relative filenames on Unix.
+    if (!isAbsolute(relativePath) && win32.isAbsolute(relativePath)) {
+      return { success: false, error: pathTraversalError(relativePath) };
     }
 
     let candidate: string;

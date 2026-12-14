@@ -1,6 +1,5 @@
-import { resolve } from 'node:path';
-import { stat } from 'node:fs/promises';
-import type { ProjectConfig, LogLevel } from './types/index.js';
+import { requireProject } from './project-session.js';
+import type { ServerConfig, LogLevel } from './types/index.js';
 import { logger } from './utils/logger.js';
 
 const VALID_LOG_LEVELS: LogLevel[] = ['debug', 'info', 'warn', 'error'];
@@ -24,6 +23,9 @@ export function parseArgs(argv: string[]): CliArgs {
     switch (arg) {
       case '--project':
         args.project = argv[++i];
+        if (!args.project?.trim() || args.project.startsWith('--')) {
+          throw new Error('--project requires a project path.');
+        }
         break;
       case '--defold-path':
         args.defoldPath = argv[++i];
@@ -44,8 +46,8 @@ export function parseArgs(argv: string[]): CliArgs {
   return args;
 }
 
-export async function loadConfig(): Promise<ProjectConfig> {
-  const args = parseArgs(process.argv.slice(2));
+export async function loadConfig(argv = process.argv.slice(2)): Promise<ServerConfig> {
+  const args = parseArgs(argv);
 
   if (args.help) {
     printHelp();
@@ -58,21 +60,7 @@ export async function loadConfig(): Promise<ProjectConfig> {
   }
 
   const projectRoot = args.project ?? process.env.DEFOLD_PROJECT_ROOT;
-  if (!projectRoot) {
-    throw new Error(
-      'No project root configured. Use --project or set DEFOLD_PROJECT_ROOT.',
-    );
-  }
-
-  const resolvedRoot = resolve(projectRoot);
-  try {
-    const stats = await stat(resolvedRoot);
-    if (!stats.isDirectory()) {
-      throw new Error(`Project root is not a directory: ${resolvedRoot}`);
-    }
-  } catch (err) {
-    throw new Error(`Project root does not exist: ${resolvedRoot}`);
-  }
+  const resolvedRoot = projectRoot ? await requireProject(projectRoot) : undefined;
 
   const envLevel = process.env.DEFOLD_MCP_LOG_LEVEL;
   let logLevel: LogLevel = 'info';
@@ -100,14 +88,14 @@ function printHelp(): void {
 defold-mcp [options]
 
 Options:
-  --project <path>      Path to the Defold project root
+  --project <path>      Pin one project (default: discover from MCP roots or cwd and parents)
   --defold-path <path>  Path to the Defold installation/CLI
   --log-level <level>  debug | info | warn | error (default: info)
   --help, -h           Show this help
   --version, -v        Show version
 
 Environment variables:
-  DEFOLD_PROJECT_ROOT  Project root path
+  DEFOLD_PROJECT_ROOT  Pin one project unless --project is supplied
   DEFOLD_PATH          Defold installation/CLI path
   DEFOLD_MCP_LOG_LEVEL Logging level
 `;

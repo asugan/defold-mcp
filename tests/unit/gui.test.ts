@@ -33,6 +33,7 @@ describe('GUI tools', () => {
       id: 'score',
       type: 'text',
       position: { x: 50, y: 700, z: 0 },
+      size: { x: 100, y: 100, z: 0 },
       text: 'Score: 0',
     });
     expect(result.success).toBe(true);

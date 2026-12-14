@@ -12,7 +12,7 @@ Defold MCP exposes Defold projects through structured MCP tools so an AI agent c
 - Analyze Lua scripts and resource dependencies
 - Modify collections, game objects, GUI files, and input bindings
 - Validate Lua syntax and resource references
-- Build and run the project through a local Defold installation
+- Build the project with Bob and open it in the Defold editor
 - Parse build errors and diagnostics
 
 ## Requirements
@@ -31,10 +31,14 @@ npm run build
 ## Running the MCP
 
 ```bash
-node dist/index.js --project "C:\Path\To\Your\Defold\Game"
+node /path/to/defold-mcp/dist/index.js
 ```
 
-Or with environment variables:
+Without a fixed project, the server looks for the nearest `game.project` in each local MCP workspace root and its parents. If none match, it tries the server's working directory and its parents. It never scans subdirectories. Discovery runs on each project request, so workspace changes are picked up automatically.
+
+If no project or several different projects match, the server stays available but won't guess where to read or write. Call `defold_set_project` with `{"path":"/path/to/game"}` (or the `game.project` file) to select a project for this session. Use `{"path":"auto"}` to resume discovery. Check the active path with `defold_get_project`.
+
+To **pin** a single project and disable switching, use `--project <path>` (highest priority) or set the environment variable:
 
 ```bash
 set DEFOLD_PROJECT_ROOT=C:\Path\To\Your\Defold\Game
@@ -48,7 +52,7 @@ node dist/index.js
 defold-mcp [options]
 
 Options:
-  --project <path>      Path to the Defold project root
+  --project <path>      Pin a single Defold project (optional)
   --defold-path <path>  Path to the Defold installation/CLI
   --log-level <level>   debug | info | warn | error (default: info)
   --help, -h            Show help
@@ -65,9 +69,7 @@ Options:
     "defold": {
       "command": "node",
       "args": [
-        "C:\\Path\\To\\defold-mcp\\dist\\index.js",
-        "--project",
-        "C:\\Path\\To\\MyDefoldGame"
+        "C:\\Path\\To\\defold-mcp\\dist\\index.js"
       ]
     }
   }
@@ -79,7 +81,7 @@ Options:
 Add a new MCP server in Cursor settings pointing to:
 
 - Command: `node`
-- Args: `C:\Path\To\defold-mcp\dist\index.js`, `--project`, `C:\Path\To\MyDefoldGame`
+- Args: `C:\Path\To\defold-mcp\dist\index.js`
 
 ### VS Code
 
@@ -87,7 +89,7 @@ Use an MCP extension and configure a stdio server with the command above.
 
 ## Security model
 
-- The server operates strictly inside the configured project root.
+- In auto mode, a trusted client can select any accessible directory containing a regular `game.project` file, including outside MCP roots. For single-project access use `--project` or `DEFOLD_PROJECT_ROOT`.
 - All paths are resolved and validated against the project root.
 - Path traversal, absolute paths outside the project, and symlink escapes are rejected.
 - Destructive operations (`delete_file`, `remove_game_object`, etc.) require `confirm: true`.
@@ -95,6 +97,10 @@ Use an MCP extension and configure a stdio server with the command above.
 - Only processes started by `defold_run` can be stopped via `defold_stop`.
 
 ## Available tools
+
+### Session
+
+- `defold_set_project` — switch projects without restarting (not available in pinned mode)
 
 ### Read-only
 
@@ -129,8 +135,8 @@ Use an MCP extension and configure a stdio server with the command above.
 
 ### Build / run
 
-- `defold_build`
-- `defold_run`
+- `defold_build` — defaults to Bob's host platform; pass a target such as `x86_64-linux` or `js-web` for cross-builds
+- `defold_run` — open the project in the editor, not a standalone game
 - `defold_stop`
 - `defold_list_processes`
 - `defold_get_process_output` — read captured stdout/stderr from a running/finished process
@@ -178,31 +184,12 @@ To know whether a change actually works, the AI should follow this loop instead 
 3. `defold_read_file` — inspect the offending files.
 4. `defold_apply_patch` — make a focused fix.
 5. `defold_validate` — validate Lua syntax and resource references.
-6. `defold_run` — launch the game.
-7. `defold_get_process_output` — read captured runtime stdout/stderr.
-8. Repeat from step 1 until the build succeeds and the game runs cleanly.
-
-`defold_get_process_output` is the key to confirming the game works: it returns everything the running Defold process prints, including Lua runtime errors, warnings, and `print()`/`pprint()` output.
+6. `defold_run` — open the editor. Start the game from inside the editor.
+7. `defold_get_process_output` — inspect the launched editor process. Check the editor console for game runtime errors.
 
 ## Final acceptance test
 
-The repository includes an automated acceptance path that exercises the core AI workflow:
-
-```bash
-npm test
-```
-
-This runs the full suite against `tests/fixtures/sample-project`, which performs:
-
-1. Loads the sample Defold project.
-2. Calls `defold_get_project` / `defold_project_context`.
-3. Finds `player/player.script`.
-4. Reads `player/player.script`.
-5. Applies a focused patch to `player/player.script`.
-6. Validates the project with `defold_validate`.
-7. Builds the project with `defold_build` if Defold is installed.
-8. Parses build results with `defold_get_build_errors`.
-9. Reports changed files and diagnostics.
+`npm test` exercises discovery and switching via an in-memory MCP client. To include a real build, set `DEFOLD_PATH` to the editor executable, install `bob.jar` in the adjacent `packages/` directory and put a compatible Java runtime on `PATH` (e.g. Defold's bundled JDK 25 for 1.14.2). The integration test builds a temporary copy of `tests/fixtures/sample-project` and checks `build/default/game.projectc`.
 
 ## Recommended next features
 

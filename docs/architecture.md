@@ -11,6 +11,7 @@ src/
   index.ts          # CLI entry point
   server.ts         # MCP server setup and tool routing
   config.ts         # Configuration loading from CLI/env
+  project-session.ts # Discovery from client roots/cwd and per-session selection
   security/
     paths.ts        # Project-root path resolution and traversal protection
   defold/
@@ -21,7 +22,7 @@ src/
     dependencies.ts  # Resource dependency graph
     input.ts         # Input binding parsing and editing
   tools/
-    project.ts       # defold_get_project
+    project.ts       # defold_get_project / defold_set_project
     filesystem.ts    # file/list/search/patch tools
     analysis.ts      # analyze/validate/dependencies/project_context
     build.ts         # defold_build / defold_get_build_errors

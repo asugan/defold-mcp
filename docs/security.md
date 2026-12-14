@@ -2,7 +2,7 @@
 
 ## Project sandbox
 
-The server is configured with a single project root. Every filesystem operation is restricted to this root.
+`--project` or `DEFOLD_PROJECT_ROOT` pins the server to one project and disables `defold_set_project`. Otherwise the server discovers projects from MCP roots or cwd and their ancestors. In this mode a trusted client may explicitly select any accessible project directory containing a regular `game.project` file; MCP roots are discovery hints, not an allowlist. Each request uses a snapshot of its active root.
 
 ## Path resolution
 

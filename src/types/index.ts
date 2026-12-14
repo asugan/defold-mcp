@@ -2,10 +2,14 @@
  * Shared types used across the Defold MCP server.
  */
 
-export interface ProjectConfig {
-  projectRoot: string;
+export interface ServerConfig {
+  projectRoot?: string;
   defoldPath?: string;
   logLevel: LogLevel;
+}
+
+export interface ProjectConfig extends ServerConfig {
+  projectRoot: string;
 }
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error';

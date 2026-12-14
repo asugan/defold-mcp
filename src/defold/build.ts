@@ -24,7 +24,8 @@ export async function buildProject(
     };
   }
 
-  const platform = options.platform ?? 'desktop';
+  // Bob selects the host platform when --platform is absent. 'desktop' is not a Bob target.
+  const platform = options.platform;
   const configuration = options.configuration ?? 'debug';
 
   // Defold command-line build can be invoked via bob.jar if available, otherwise we report.
@@ -43,8 +44,7 @@ export async function buildProject(
       'build',
       '--root',
       projectRoot,
-      '--platform',
-      platform,
+      ...(platform ? ['--platform', platform] : []),
       '--variant',
       configuration,
     ];
@@ -66,7 +66,7 @@ export async function buildProject(
     stdout,
     stderr,
     durationMs,
-    outputLocation: hasBob ? join(projectRoot, 'build', platform) : undefined,
+    outputLocation: hasBob ? join(projectRoot, 'build', 'default') : undefined,
     diagnostics,
   };
 }

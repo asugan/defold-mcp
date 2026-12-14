@@ -2,6 +2,16 @@
 
 ## Project
 
+### `defold_set_project`
+
+Only available when neither `--project` nor `DEFOLD_PROJECT_ROOT` pins the server. Pass a project directory or its `game.project` file. Relative paths resolve from the server's working directory. A failed selection leaves the current selection unchanged.
+
+```json
+{ "path": "/path/to/my-game" }
+```
+
+Use `{ "path": "auto" }` to resume automatic discovery from MCP roots or the working directory and their parents.
+
 ### `defold_get_project`
 
 Returns project information: path, name, version, dependencies, display/input/render settings, bootstrap collection, files, and Defold engine availability.
@@ -188,12 +198,16 @@ Returns all input bindings.
 
 ```json
 {
-  "platform": "desktop",
+  "platform": "x86_64-linux",
   "configuration": "debug"
 }
 ```
 
+Omit `platform` to let Bob select the host platform. `desktop` is not a Bob target.
+
 ### `defold_run`
+
+Opens the project in the Defold editor. Start the game from the editor.
 
 ```json
 { "configuration": "debug" }

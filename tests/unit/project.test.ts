@@ -13,7 +13,7 @@ describe('project utilities', () => {
     const info = await getProjectInfo(FIXTURES);
     expect(info.name).toBe('Sample Defold Project');
     expect(info.version).toBe('1.0.0');
-    expect(info.bootstrapCollection).toBe('/main/main.collection');
+    expect(info.bootstrapCollection).toBe('/main/main.collectionc');
   });
 
   it('lists project files', async () => {

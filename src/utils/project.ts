@@ -1,4 +1,4 @@
-import { readdir, stat, readFile } from 'node:fs/promises';
+import { readdir, lstat, stat, readFile } from 'node:fs/promises';
 import { join, relative, extname } from 'node:path';
 import type { FileEntry, DefoldProjectInfo, DefoldEngineInfo } from '../types/index.js';
 import { createPathResolver, pathExists } from '../security/paths.js';
@@ -8,8 +8,13 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 
 export async function isDefoldProject(projectRoot: string): Promise<boolean> {
-  const gameProjectPath = join(projectRoot, 'game.project');
-  return pathExists(gameProjectPath);
+  try {
+    return (await lstat(join(projectRoot, 'game.project'))).isFile();
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return false;
+    throw err;
+  }
 }
 
 export async function listProjectFiles(
@@ -147,7 +152,7 @@ export async function detectDefoldEngine(defoldPath?: string): Promise<DefoldEng
         path: candidate,
         available: true,
         version: undefined,
-        platforms: ['desktop'],
+        platforms: [],
       };
     }
   }
@@ -161,7 +166,7 @@ export async function detectDefoldEngine(defoldPath?: string): Promise<DefoldEng
         path: found,
         available: true,
         version: undefined,
-        platforms: ['desktop'],
+        platforms: [],
       };
     }
   } catch {

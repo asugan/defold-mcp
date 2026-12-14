@@ -8,7 +8,8 @@ import {
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import type { ProjectConfig } from './types/index.js';
+import type { ServerConfig } from './types/index.js';
+import { ProjectSession } from './project-session.js';
 import { logger } from './utils/logger.js';
 import { configureLogger } from './utils/logger.js';
 import {
@@ -27,7 +28,7 @@ import {
   defoldSearch,
   defoldApplyPatch,
 } from './tools/filesystem.js';
-import { defoldGetProject } from './tools/project.js';
+import { defoldGetProject, SetProjectSchema } from './tools/project.js';
 import {
   AnalyzeLuaSchema,
   ValidateSchema,
@@ -63,22 +64,35 @@ import {
 } from './tools/run.js';
 import { GitStatusSchema, defoldGitStatus } from './tools/git.js';
 
-export async function startServer(config: ProjectConfig): Promise<void> {
-  configureLogger(config.logLevel);
+export function createServer(settings: ServerConfig): Server {
+  configureLogger(settings.logLevel);
 
   const server = new Server(
     { name: 'defold-mcp', version: '0.1.0' },
     { capabilities: { tools: {}, resources: {}, prompts: {} } },
   );
 
+  // Request roots only after initialization and only when using auto-discovery.
+  const session = new ProjectSession(settings, async () => {
+    if (!server.getClientCapabilities()?.roots) return [];
+    return (await server.listRoots({}, { timeout: 3000 })).roots;
+  });
+
   server.setRequestHandler(ListToolsRequestSchema, () => {
     return {
       tools: [
         {
           name: 'defold_get_project',
-          description: 'Get information about the configured Defold project.',
+          description: 'Get the active Defold project path, settings and files.',
           inputSchema: { type: 'object', properties: {}, required: [] },
         },
+        ...(settings.projectRoot ? [] : [
+          {
+            name: 'defold_set_project',
+            description: 'Select a Defold project for this session, or use path "auto" for MCP roots/cwd discovery.',
+            inputSchema: zodToJsonSchema(SetProjectSchema),
+          },
+        ]),
         {
           name: 'defold_list_files',
           description: 'List files and directories in the project.',
@@ -141,7 +155,7 @@ export async function startServer(config: ProjectConfig): Promise<void> {
         },
         {
           name: 'defold_build',
-          description: 'Build the Defold project if a Defold CLI is available.',
+          description: 'Build with Bob. Omit platform for the host or specify a Bob target such as x86_64-linux or js-web.',
           inputSchema: zodToJsonSchema(BuildSchema),
         },
         {
@@ -191,7 +205,7 @@ export async function startServer(config: ProjectConfig): Promise<void> {
         },
         {
           name: 'defold_run',
-          description: 'Run the Defold project if Defold is available.',
+          description: 'Open the project in the Defold editor. Does not launch the game directly.',
           inputSchema: zodToJsonSchema(RunSchema),
         },
         {
@@ -224,6 +238,12 @@ export async function startServer(config: ProjectConfig): Promise<void> {
 
     let result: unknown;
     try {
+      if (name === 'defold_set_project') {
+        const { path } = SetProjectSchema.parse(args);
+        const result = { success: true, data: { path: await session.select(path) } };
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+      }
+      const config = await session.current();
       switch (name) {
         case 'defold_get_project':
           result = await defoldGetProject(config);
@@ -289,7 +309,7 @@ export async function startServer(config: ProjectConfig): Promise<void> {
           result = await defoldCreateGuiNode(config, CreateGuiNodeSchema.parse(args));
           break;
         case 'defold_get_input_bindings':
-          result = defoldGetInputBindings(config);
+          result = await defoldGetInputBindings(config);
           break;
         case 'defold_add_input_binding':
           result = await defoldAddInputBinding(config, AddInputBindingSchema.parse(args));
@@ -357,6 +377,7 @@ export async function startServer(config: ProjectConfig): Promise<void> {
 
   server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
     const uri = request.params.uri;
+    const config = await session.current();
     if (uri === 'defold://project') {
       const info = await defoldGetProject(config);
       return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify(info) }] };
@@ -388,6 +409,11 @@ export async function startServer(config: ProjectConfig): Promise<void> {
     return { messages: [{ role: 'user', content: { type: 'text', text } }] };
   });
 
+  return server;
+}
+
+export async function startServer(config: ServerConfig): Promise<void> {
+  const server = createServer(config);
   const transport = new StdioServerTransport();
   await server.connect(transport);
   logger.info('Defold MCP server started', { projectRoot: config.projectRoot });
@@ -431,8 +457,8 @@ function getPromptText(name: string): string {
 4. defold_read_file — read the offending files.
 5. defold_apply_patch — fix the issue with a small, focused change.
 6. defold_validate — validate Lua syntax and resource references.
-7. defold_run — launch the game.
-8. defold_get_process_output — read runtime stdout/stderr for crashes or logic errors.
+7. defold_run — open the editor; start the game from there.
+8. defold_get_process_output — inspect the editor process output.
 9. Repeat from step 2 until the build succeeds and the game runs cleanly.`;
     case 'defold_create_feature':
       return 'Start with defold_project_context. Identify the relevant scripts, collections, and input bindings. Use defold_apply_patch for small Lua changes and defold_validate after edits.';
